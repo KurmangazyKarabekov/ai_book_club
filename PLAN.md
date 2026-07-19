@@ -243,8 +243,8 @@ INDEX_BATCH_SIZE=128
 - [x] Найти открытый датасет — Amazon Reviews (`Books_rating.csv`, ~3M отзывов) + Google Books (`books_data.csv`, ~212k книг).
 - [x] Первичный EDA в `src/notebooks/EDA.ipynb` (Polars).
 - [x] Проверка Ollama + `mistral` в `src/notebooks/mistral.ipynb`.
-- [ ] Перенести пути в `EDA.ipynb` на относительные (сейчас захардкожены под Mac).
-- [ ] EDA: join reviews ↔ books и match rate.
+- [x] Перенести пути в `EDA.ipynb` на относительные.
+- [x] EDA: join reviews ↔ books и match rate (~99.99%; unmatched = null Title).
 
 **Исходные поля (до нормализации):**
 
@@ -463,7 +463,7 @@ streamlit run app/streamlit_app.py
 ## 11. Рекомендуемый Порядок Работы
 
 1. ~~Поднять окружение на сервере и проверить Ollama.~~ ✅
-2. Завершить EDA и зафиксировать match rate join reviews ↔ books.
+2. ~~Завершить EDA и зафиксировать match rate join reviews ↔ books.~~ ✅ (~99.99% match; usable ≥50 chars: ~2.99M)
 3. Реализовать `prepare_data.py` → subset 50k для Baseline.
 4. Построить Chroma index (`build_index.py`).
 5. Проверить retrieval без LLM (smoke-test запросы).
