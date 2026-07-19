@@ -1,0 +1,22 @@
+# Python 3.10.20
+
+ollama==0.6.2
+polars==1.42.0
+pandas==2.3.3
+
+jupyter==1.1.1
+ipykernel==7.3.0
+notebook==7.6.0
+python-dotenv==1.2.2
+pydantic==2.13.4
+
+chromadb==1.5.9
+streamlit==1.58.0
+faiss-cpu==1.14.3
+transformers==5.12.1
+torch==2.12.1
+
+# llama-index
+# llama-index-llms-ollama
+# llama-index-vector-stores-chroma
+# sentence-transformers

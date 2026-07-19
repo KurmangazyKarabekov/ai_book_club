@@ -8,34 +8,62 @@
 
 Система ищет релевантные отзывы и описания книг в локальной базе, извлекает полезный контекст и генерирует персонализированную рекомендацию через локальную LLM.
 
-Главная цель MVP: получить работающий end-to-end сценарий на локальной машине:
+Главная цель MVP: получить работающий end-to-end сценарий на dev-сервере:
 
-1. Загрузить небольшой датасет с книгами и отзывами.
+1. Подготовить датасет с книгами и отзывами (subset для Baseline, scale-up позже).
 2. Построить локальный векторный индекс.
 3. Найти релевантные отзывы по пользовательскому запросу.
 4. Сгенерировать рекомендацию через Ollama.
 5. Показать результат в Streamlit-интерфейсе.
 
-## 2. Локальные Условия
+## 2. Среда Разработки И Ограничения
 
-Разработка ориентирована на MacBook Air M1 и локальный запуск без облачных сервисов.
+Основная разработка ведётся на **dev-сервере** (без облачных ML/API-сервисов). Все компоненты — локальные: Chroma, Ollama, Streamlit.
+
+### Текущие ресурсы сервера
+
+| Ресурс | Значение | Влияние на проект |
+| --- | --- | --- |
+| CPU | 6 ядер, x86_64 (AMD EPYC) | Embeddings и Ollama работают на CPU |
+| RAM | ~11 GB | Достаточно для subset и индексации; полный датасет — с batch-контролем |
+| GPU | нет | LLM и sentence-transformers без CUDA-ускорения |
+| Диск | локальное хранилище | Chroma-индекс и CSV/JSONL на диске |
 
 ### Базовые допущения
 
-- Все сервисы запускаются локально.
+- Все сервисы запускаются на сервере (или локально у разработчика).
 - База данных на MVP хранится в файловом виде через Chroma.
 - LLM запускается через Ollama.
 - Внешние API Goodreads или Amazon на первом этапе не обязательны.
-- Для MVP достаточно небольшого локального CSV/JSONL датасета.
+- Исходные данные уже есть: Amazon Reviews + Google Books metadata (см. раздел «Данные»).
 - Приоритет: простота, воспроизводимость и понятная структура проекта.
 
-### Ограничения MacBook Air M1
+### Рекомендации под текущее железо (CPU-only, 11 GB RAM)
 
-- Не стоит начинать с больших моделей.
-- Для LLM лучше использовать 7B/8B модели в quantized-вариантах.
-- Индексировать сначала небольшой датасет, например 1 000-10 000 отзывов.
-- Избегать тяжелых reranker-моделей на старте.
-- Хранить промежуточные данные локально и явно ограничивать размер batch-обработки.
+- Для LLM использовать **7B/8B** модели в quantized-вариантах (`mistral`, `llama3.1:8b`).
+- Модели **13B+** без GPU не рекомендуются — inference будет слишком медленным.
+- **Baseline MVP:** subset **20 000–50 000** отзывов после join и фильтров (быстрая отладка pipeline).
+- **Scale-up:** **200k → 1M → 3M** отзывов — после стабильного end-to-end, с замером времени индексации и latency.
+- Batch size для индексации: **64–128** документов (выше, чем на ноутбуке, но следить за RAM).
+- Reranker и hybrid search — после Baseline; лёгкий cross-encoder можно попробовать на этапе Good.
+- EDA и подготовка данных: **Polars** (уже используется в ноутбуке) — удобно для 3M строк.
+
+### Python-окружение
+
+| Параметр | Значение |
+| --- | --- |
+| Python | 3.10.20 |
+| venv | `/root/venv` (активировать: `source /root/venv/bin/activate`) |
+| Зависимости | зафиксированы в `requirements.txt` |
+| Ollama | systemd-сервис, API `127.0.0.1:11434`, модель `mistral:latest` |
+
+### Опционально: локальный запуск на MacBook (позже)
+
+Если понадобится перенос на M1/M2 без сервера:
+
+- использовать готовый Chroma-индекс или subset датасета;
+- держать `TOP_K=3–5`, batch size 16–64;
+- те же 7B/8B модели через Ollama.
 
 ## 3. Рекомендуемый MVP-Стек
 
@@ -47,7 +75,7 @@
 | RAG-фреймворк | LlamaIndex | Удобный ingestion, indexing и query engine |
 | Векторная БД | Chroma | Простая файловая persistent-БД |
 | UI | Streamlit | Быстрый веб-интерфейс для прототипа |
-| Данные | CSV/JSONL | Просто версионировать и обрабатывать |
+| Данные | CSV/JSONL + Polars | 3M отзывов в raw; обработка через Polars |
 | Конфигурация | `.env` + YAML/TOML | Удобно менять модели и пути |
 
 ## 4. Уровни Реализации
@@ -118,19 +146,19 @@ flowchart TD
 ## 6. Предлагаемая Структура Проекта
 
 ```text
-AI_books_recomendations/
+ai_book_club/
 ├── README.md
 ├── PLAN.md
 ├── .env.example
 ├── requirements.txt
 ├── data/
-│   ├── raw/
-│   └── processed/
-├── notebooks/
-├── scripts/
-│   ├── prepare_data.py
-│   └── build_index.py
+│   ├── Books_rating.csv      # ~3M отзывов (Amazon Reviews)
+│   ├── books_data.csv        # ~212k книг (Google Books metadata)
+│   ├── raw/                  # опционально: копии исходников
+│   └── processed/            # books_reviews.jsonl после prepare_data
 ├── src/
+│   ├── notebooks/
+│   │   └── EDA.ipynb         # первичный анализ (Polars)
 │   └── ai_book_club/
 │       ├── __init__.py
 │       ├── config.py
@@ -138,6 +166,9 @@ AI_books_recomendations/
 │       ├── indexing.py
 │       ├── rag.py
 │       └── prompts.py
+├── scripts/
+│   ├── prepare_data.py
+│   └── build_index.py
 ├── app/
 │   └── streamlit_app.py
 ├── storage/
@@ -153,37 +184,32 @@ AI_books_recomendations/
 
 Задачи:
 
-- [ ] Установить Python 3.11+.
-- [ ] Создать виртуальное окружение.
-- [ ] Установить Ollama.
-- [ ] Скачать первую локальную модель: `mistral` или `llama3.1:8b`.
-- [ ] Проверить локальный inference через `ollama run`.
-- [ ] Создать `requirements.txt`.
+- [x] Установить Python 3.10+ (на сервере: **3.10.20**).
+- [x] Создать виртуальное окружение (`/root/venv`).
+- [x] Установить Ollama (systemd, CPU-only mode).
+- [x] Скачать локальную модель: `mistral:latest` (7.2B, Q4_K_M).
+- [x] Проверить inference — `src/notebooks/mistral.ipynb`, `ollama list`.
+- [x] Создать `requirements.txt` с зафиксированными версиями.
 - [ ] Добавить `.env.example` с базовыми переменными.
-- [ ] Проверить запуск простого Python-скрипта.
+- [x] Проверить запуск Python/ноутбуков в venv.
 
-Команды для будущей реализации:
+Команды (текущая среда):
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install --upgrade pip
-ollama pull mistral
+source /root/venv/bin/activate
+pip install -r requirements.txt
+ollama list
 ollama run mistral
+jupyter lab  # или notebook в src/notebooks/
 ```
 
-Рекомендуемые зависимости для первого `requirements.txt`:
+Установленные зависимости — см. `requirements.txt`. **Ещё не установлено** (этапы 2–3):
 
 ```text
-streamlit
 llama-index
 llama-index-llms-ollama
 llama-index-vector-stores-chroma
-chromadb
 sentence-transformers
-pandas
-python-dotenv
-pydantic
 ```
 
 Пример будущего `.env.example`:
@@ -194,22 +220,42 @@ EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
 CHROMA_PERSIST_DIR=storage/chroma
 CHROMA_COLLECTION_NAME=book_reviews
 PROCESSED_DATA_PATH=data/processed/books_reviews.jsonl
+DATA_SAMPLE_SIZE=50000
 TOP_K=5
+INDEX_BATCH_SIZE=128
 ```
 
-Для MacBook Air M1 на старте лучше держать небольшие значения:
+Рекомендуемые значения для dev-сервера (6 CPU, 11 GB RAM, без GPU):
 
-- `TOP_K=3` или `TOP_K=5`.
-- Размер датасета: до 10 000 отзывов.
-- Chunk size: примерно 512-1024 токена.
-- Batch size для индексации: 16-64 документов.
-- Первая LLM: `mistral`, если `llama3.1:8b` работает медленно.
+- `TOP_K=5` (для отладки можно `TOP_K=3`).
+- `DATA_SAMPLE_SIZE=50000` для Baseline; `0` или omit — полный датасет на scale-up.
+- Chunk size: 512–1024 токена (большинство отзывов короткие — начать с **1 отзыв = 1 document**).
+- `INDEX_BATCH_SIZE=128`; при нехватке RAM снизить до 64.
+- Первая LLM: `mistral`; если медленно — `llama3.1:8b` или меньшая модель.
+- Embeddings: `all-MiniLM-L6-v2` для Baseline; для русских запросов на этапе Good — `intfloat/multilingual-e5-small`.
 
 ### Этап 1: Данные
 
-Цель: получить небольшой локальный датасет с книгами, описаниями и отзывами.
+Цель: подготовить датасет с книгами, описаниями и отзывами для индексации.
 
-Минимальная схема данных:
+**Текущее состояние:**
+
+- [x] Найти открытый датасет — Amazon Reviews (`Books_rating.csv`, ~3M отзывов) + Google Books (`books_data.csv`, ~212k книг).
+- [x] Первичный EDA в `src/notebooks/EDA.ipynb` (Polars).
+- [x] Проверка Ollama + `mistral` в `src/notebooks/mistral.ipynb`.
+- [ ] Перенести пути в `EDA.ipynb` на относительные (сейчас захардкожены под Mac).
+- [ ] EDA: join reviews ↔ books и match rate.
+
+**Исходные поля (до нормализации):**
+
+| Файл | Ключевые колонки |
+| --- | --- |
+| `Books_rating.csv` | `Title`, `review/text`, `review/score`, `review/summary` |
+| `books_data.csv` | `Title`, `description`, `authors`, `categories`, `ratingsCount` |
+
+Join reviews ↔ books по `Title` (нужна нормализация: lowercase, strip; логировать % unmatched).
+
+Минимальная схема данных (после `prepare_data.py`):
 
 | Поле | Описание |
 | --- | --- |
@@ -224,13 +270,13 @@ TOP_K=5
 
 Задачи:
 
-- [ ] Найти открытый датасет с книгами и отзывами.
-- [ ] Сохранить исходные файлы в `data/raw/`.
-- [ ] Написать скрипт `scripts/prepare_data.py`.
-- [ ] Удалить пустые и слишком короткие отзывы.
-- [ ] Нормализовать названия колонок.
-- [ ] Ограничить размер датасета для MVP.
+- [ ] Написать скрипт `scripts/prepare_data.py` (Polars, streaming где возможно).
+- [ ] Join отзывов с метаданными книг по нормализованному `title`.
+- [ ] Удалить пустые и слишком короткие отзывы (например, `< 50` символов).
+- [ ] Нормализовать названия колонок под целевую схему.
+- [ ] Для Baseline: sample `DATA_SAMPLE_SIZE` (50k) с фильтрами; для scale-up — весь matched subset.
 - [ ] Сохранить результат в `data/processed/books_reviews.jsonl`.
+- [ ] Зафиксировать статистику: matched/unmatched, null descriptions, распределение рейтингов.
 
 ### Этап 2: Индексация В Chroma
 
@@ -366,11 +412,13 @@ streamlit run app/streamlit_app.py
 
 ### MVP
 
-- [ ] Создать структуру проекта.
-- [ ] Создать `requirements.txt`.
+- [ ] Создать структуру проекта (`scripts/`, `src/ai_book_club/`, `app/`, `storage/`).
+- [x] Создать `requirements.txt`.
 - [ ] Создать `.env.example`.
-- [ ] Установить и проверить Ollama.
-- [ ] Подготовить маленький датасет книг и отзывов.
+- [x] Установить и проверить Ollama + `mistral`.
+- [x] Настроить venv и зависимости (`/root/venv`).
+- [x] Получить датасет книг и отзывов (`data/Books_rating.csv`, `data/books_data.csv`).
+- [ ] Подготовить processed subset для Baseline (50k отзывов).
 - [ ] Реализовать подготовку данных.
 - [ ] Реализовать построение Chroma index.
 - [ ] Реализовать RAG query engine.
@@ -403,30 +451,32 @@ streamlit run app/streamlit_app.py
 
 | Риск | Симптом | Решение |
 | --- | --- | --- |
-| Медленная LLM на M1 | Ответ генерируется слишком долго | Использовать меньшую модель, уменьшить top-K, сократить prompt |
+| Медленная LLM на CPU | Ответ генерируется >30 сек | 7B/8B quantized, уменьшить top-K, сократить prompt |
 | Плохой retrieval | Рекомендации не соответствуют вопросу | Улучшить chunking, metadata, embeddings, добавить reranking |
 | Галлюцинации | LLM выдумывает книги или факты | Требовать ответ только на основе контекста, показывать источники |
+| Join по Title | Много unmatched отзывов | Нормализация title, лог match rate, fallback только на review metadata |
 | Грязные данные | Много нерелевантных отзывов | Фильтровать короткие, пустые и дубликаты |
-| Большой индекс | Долго строится и занимает много места | Начать с малого датасета, batch-индексация |
-| Сложность стека | Трудно отлаживать | Сначала сделать простой скриптовый pipeline без UI |
+| Большой индекс (3M) | Индексация часами, медленный retrieval | Baseline на 50k, scale-up поэтапно с замером latency |
+| Русские запросы | Плохой retrieval на RU | Multilingual embeddings на этапе Good |
+| Сложность стека | Трудно отлаживать | Сначала retrieval без LLM, потом generation, потом UI |
 
 ## 11. Рекомендуемый Порядок Работы
 
-1. Поднять окружение и проверить Ollama.
-2. Создать маленький тестовый датасет вручную или скачать открытый.
-3. Реализовать подготовку данных.
-4. Построить Chroma index.
-5. Проверить retrieval без LLM.
+1. ~~Поднять окружение на сервере и проверить Ollama.~~ ✅
+2. Завершить EDA и зафиксировать match rate join reviews ↔ books.
+3. Реализовать `prepare_data.py` → subset 50k для Baseline.
+4. Построить Chroma index (`build_index.py`).
+5. Проверить retrieval без LLM (smoke-test запросы).
 6. Подключить LLM и prompt.
 7. Сделать Streamlit UI.
-8. Провести ручной eval на 10-20 запросах.
-9. Улучшать retrieval и prompt по найденным ошибкам.
+8. Провести ручной eval на 10–20 запросах.
+9. Масштабировать датасет и улучшать retrieval/prompt по ошибкам.
 
 ## 12. Критерии Готовности MVP
 
 MVP считается готовым, если:
 
-- Пользователь может открыть Streamlit-приложение локально.
+- Пользователь может открыть Streamlit-приложение на сервере (или через port-forward).
 - Можно ввести вопрос о книге на русском или английском.
 - Система находит релевантные отзывы в Chroma.
 - LLM генерирует рекомендацию на основе найденного контекста.
