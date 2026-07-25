@@ -190,7 +190,7 @@ ai_book_club/
 - [x] Скачать локальную модель: `mistral:latest` (7.2B, Q4_K_M).
 - [x] Проверить inference — `src/notebooks/mistral.ipynb`, `ollama list`.
 - [x] Создать `requirements.txt` с зафиксированными версиями.
-- [ ] Добавить `.env.example` с базовыми переменными.
+- [x] Добавить `.env.example` с базовыми переменными.
 - [x] Проверить запуск Python/ноутбуков в venv.
 
 Команды (текущая среда):
@@ -270,13 +270,13 @@ Join reviews ↔ books по `Title` (нужна нормализация: lowerc
 
 Задачи:
 
-- [ ] Написать скрипт `scripts/prepare_data.py` (Polars, streaming где возможно).
-- [ ] Join отзывов с метаданными книг по нормализованному `title`.
-- [ ] Удалить пустые и слишком короткие отзывы (например, `< 50` символов).
-- [ ] Нормализовать названия колонок под целевую схему.
-- [ ] Для Baseline: sample `DATA_SAMPLE_SIZE` (50k) с фильтрами; для scale-up — весь matched subset.
-- [ ] Сохранить результат в `data/processed/books_reviews.jsonl`.
-- [ ] Зафиксировать статистику: matched/unmatched, null descriptions, распределение рейтингов.
+- [x] Написать скрипт `scripts/prepare_data.py` (Polars, streaming где возможно).
+- [x] Join отзывов с метаданными книг по нормализованному `title`.
+- [x] Удалить пустые и слишком короткие отзывы (например, `< 50` символов).
+- [x] Нормализовать названия колонок под целевую схему.
+- [x] Для Baseline: sample `DATA_SAMPLE_SIZE` (50k) с фильтрами; для scale-up — весь matched subset (`DATA_SAMPLE_SIZE=0`).
+- [x] Сохранить результат в `data/processed/books_reviews.jsonl`.
+- [x] Зафиксировать статистику: matched/unmatched, null descriptions, распределение рейтингов.
 
 ### Этап 2: Индексация В Chroma
 
@@ -414,12 +414,12 @@ streamlit run app/streamlit_app.py
 
 - [ ] Создать структуру проекта (`scripts/`, `src/ai_book_club/`, `app/`, `storage/`).
 - [x] Создать `requirements.txt`.
-- [ ] Создать `.env.example`.
+- [x] Создать `.env.example`.
 - [x] Установить и проверить Ollama + `mistral`.
 - [x] Настроить venv и зависимости (`/root/venv`).
 - [x] Получить датасет книг и отзывов (`data/Books_rating.csv`, `data/books_data.csv`).
-- [ ] Подготовить processed subset для Baseline (50k отзывов).
-- [ ] Реализовать подготовку данных.
+- [x] Подготовить processed subset для Baseline (50k отзывов).
+- [x] Реализовать подготовку данных (`scripts/prepare_data.py`).
 - [ ] Реализовать построение Chroma index.
 - [ ] Реализовать RAG query engine.
 - [ ] Реализовать prompt для рекомендации книг.
@@ -464,7 +464,7 @@ streamlit run app/streamlit_app.py
 
 1. ~~Поднять окружение на сервере и проверить Ollama.~~ ✅
 2. ~~Завершить EDA и зафиксировать match rate join reviews ↔ books.~~ ✅ (~99.99% match; usable ≥50 chars: ~2.99M)
-3. Реализовать `prepare_data.py` → subset 50k для Baseline.
+3. ~~Реализовать `prepare_data.py` → subset 50k для Baseline.~~ ✅ (`data/processed/books_reviews.jsonl`)
 4. Построить Chroma index (`build_index.py`).
 5. Проверить retrieval без LLM (smoke-test запросы).
 6. Подключить LLM и prompt.
