@@ -284,14 +284,14 @@ Join reviews ↔ books по `Title` (нужна нормализация: lowerc
 
 Задачи:
 
-- [ ] Настроить embedding-модель.
-- [ ] Преобразовать строки датасета в документы LlamaIndex.
-- [ ] Добавить metadata: `title`, `authors`, `rating`, `categories`, `source`.
-- [ ] Настроить chunking для длинных отзывов.
-- [ ] Создать persistent Chroma collection.
-- [ ] Написать `scripts/build_index.py`.
-- [ ] Проверить, что индекс сохраняется в `storage/chroma/`.
-- [ ] Добавить простой smoke-test retrieval-запроса.
+- [x] Настроить embedding-модель (`all-MiniLM-L6-v2`).
+- [x] Преобразовать строки датасета в документы (1 отзыв = 1 document; chromadb + sentence-transformers).
+- [x] Добавить metadata: `title`, `authors`, `rating`, `categories`, `source`.
+- [x] Chunking: не требуется на Baseline (короткие отзывы; 1 doc = 1 review).
+- [x] Создать persistent Chroma collection (HNSW, cosine).
+- [x] Написать `src/python/build_index.py` (+ эксперимент в `src/notebooks/build_index.ipynb`).
+- [x] Проверить, что индекс сохраняется в `storage/chroma/`.
+- [x] Добавить простой smoke-test retrieval-запроса.
 
 ### Этап 3: RAG-Пайплайн
 
@@ -299,13 +299,13 @@ Join reviews ↔ books по `Title` (нужна нормализация: lowerc
 
 Задачи:
 
-- [ ] Создать модуль `src/ai_book_club/rag.py`.
-- [ ] Реализовать загрузку Chroma index.
-- [ ] Настроить top-K retrieval.
-- [ ] Подготовить prompt-шаблон для книжной рекомендации.
-- [ ] Передавать в LLM только релевантные отзывы и metadata.
-- [ ] Возвращать структурированный ответ: рекомендация, причины, источники.
-- [ ] Добавить обработку случая, когда релевантных отзывов мало.
+- [x] Создать модуль `src/python/rag.py`.
+- [x] Реализовать загрузку Chroma index.
+- [x] Настроить top-K retrieval.
+- [x] Подготовить prompt-шаблон для книжной рекомендации.
+- [x] Передавать в LLM только релевантные отзывы и metadata.
+- [x] Возвращать структурированный ответ: рекомендация, причины, источники.
+- [x] Добавить обработку случая, когда релевантных отзывов мало.
 
 Желаемый формат ответа:
 
@@ -419,10 +419,10 @@ streamlit run app/streamlit_app.py
 - [x] Настроить venv и зависимости (`/root/venv`).
 - [x] Получить датасет книг и отзывов (`data/Books_rating.csv`, `data/books_data.csv`).
 - [x] Подготовить processed subset для Baseline (50k отзывов).
-- [x] Реализовать подготовку данных (`scripts/prepare_data.py`).
-- [ ] Реализовать построение Chroma index.
-- [ ] Реализовать RAG query engine.
-- [ ] Реализовать prompt для рекомендации книг.
+- [x] Реализовать подготовку данных (`src/python/prepare_data.py`).
+- [x] Реализовать построение Chroma index (`src/python/build_index.py`).
+- [x] Реализовать RAG query engine (`src/python/rag.py`).
+- [x] Реализовать prompt для рекомендации книг.
 - [ ] Создать Streamlit UI.
 - [ ] Выполнить ручной end-to-end тест.
 - [ ] Обновить `README.md` инструкциями запуска.
@@ -465,9 +465,9 @@ streamlit run app/streamlit_app.py
 1. ~~Поднять окружение на сервере и проверить Ollama.~~ ✅
 2. ~~Завершить EDA и зафиксировать match rate join reviews ↔ books.~~ ✅ (~99.99% match; usable ≥50 chars: ~2.99M)
 3. ~~Реализовать `prepare_data.py` → subset 50k для Baseline.~~ ✅ (`data/processed/books_reviews.jsonl`)
-4. Построить Chroma index (`build_index.py`).
-5. Проверить retrieval без LLM (smoke-test запросы).
-6. Подключить LLM и prompt.
+4. ~~Построить Chroma index (`build_index.py`).~~ ✅ (`src/python/build_index.py`, `storage/chroma/`)
+5. ~~Проверить retrieval без LLM (smoke-test запросы).~~ ✅
+6. ~~Подключить LLM и prompt.~~ ✅ (`src/python/rag.py`, Chroma top-K + Ollama grounded answer)
 7. Сделать Streamlit UI.
 8. Провести ручной eval на 10–20 запросах.
 9. Масштабировать датасет и улучшать retrieval/prompt по ошибкам.

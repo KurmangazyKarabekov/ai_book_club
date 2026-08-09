@@ -11,12 +11,13 @@ python-dotenv==1.2.2
 pydantic==2.13.4
 
 chromadb==1.5.9
+sentence-transformers==5.7.0
 streamlit==1.58.0
 faiss-cpu==1.14.3
 transformers==5.12.1
 torch==2.12.1
+tqdm==4.68.3
 
-# llama-index
+# llama-index (optional later)
 # llama-index-llms-ollama
 # llama-index-vector-stores-chroma
-# sentence-transformers

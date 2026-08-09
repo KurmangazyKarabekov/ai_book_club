@@ -1,3 +1,6 @@
 data/
+storage/
 .env
 .DS_Store
+
+PLAN.md
