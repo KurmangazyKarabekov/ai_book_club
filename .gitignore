@@ -2,5 +2,5 @@ data/
 storage/
 .env
 .DS_Store
-
+.codebase-memory/
 PLAN.md
