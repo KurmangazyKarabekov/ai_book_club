@@ -44,10 +44,11 @@ ai_book_club/
 │   │   ├── build_index.py    # Embed + write Chroma index
 │   │   ├── rag.py            # Retrieval + Ollama recommendation CLI
 │   │   └── streamlit_chat.py # Web UI wired to rag.recommend()
-│   └── notebooks/            # EDA and experiments (optional)
+│   └── notebooks/            # EDA, experiments, evaluation
 │       ├── EDA.ipynb
 │       ├── build_index.ipynb
 │       ├── rag.ipynb
+│       ├── eval.ipynb        # English baseline quality eval
 │       └── mistral.ipynb
 ```
 
@@ -117,7 +118,8 @@ Important variables (defaults match Baseline):
 | `OLLAMA_MODEL` | `mistral` | Default LLM for CLI |
 | `CHROMA_PERSIST_DIR` | `storage/chroma` | On-disk vector store |
 | `CHROMA_COLLECTION_NAME` | `book_reviews` | Collection name |
-| `TOP_K` | `3` | Retrieved reviews per query |
+| `TOP_K` | `3` | Retrieved unique book titles per query |
+| `WEAK_DISTANCE` | `0.55` | Max Chroma cosine distance; weaker hits → hard abstain (no LLM call) |
 | `INDEX_BATCH_SIZE` | `128` | Embedding batch size when indexing |
 
 ### Embedding model / Hugging Face cache
@@ -207,17 +209,42 @@ Then open `http://127.0.0.1:8501` locally.
 | [`rag.py`](src/python/rag.py) | `get_collection` / `retrieve` / `recommend`; CLI entrypoint |
 | [`streamlit_chat.py`](src/python/streamlit_chat.py) | Chat UI over `recommend()` with sources and error handling |
 
-Notebooks under `src/notebooks/` mirror experiments (EDA, index, RAG) and are optional for day-to-day use.
+Notebooks under `src/notebooks/` cover EDA, indexing experiments, and evaluation.
+
+## Evaluation results (Baseline, English)
+
+We run a fixed **20-query English eval** in [`src/notebooks/eval.ipynb`](src/notebooks/eval.ipynb) against the production `rag.recommend()` path (`mistral`, `TOP_K=3`, `WEAK_DISTANCE=0.55`, ~50k-review index).
+
+Latest headline metrics:
+
+| Metric | Result | Why it matters |
+| --- | --- | --- |
+| **Groundedness** (17 book-seeking queries) | **88.2% (15/17)** | Recommended title fuzzy-matches a retrieved source title |
+| **Negative-query pass rate** (3 off-topic / nonsense) | **100%** | System abstains instead of inventing a book |
+| **Weak retrieval rate** (book-seeking) | **0%** | All in-domain queries had `min_distance ≤ 0.55` |
+| **Latency** (mean / p50 / p95) | **31.4s / 36.1s / 43.4s** | CPU + local Ollama; off-topic abstain is ~0.1s (no LLM) |
+
+Quality controls that support these numbers:
+
+- **Title dedup** in retrieval (diverse top-K books, not three copies of one title)
+- **Allowed titles** list in the prompt — recommend only from retrieved sources
+- **Hard refuse** when retrieval is too weak (`WEAK_DISTANCE`) — no Ollama call
+- **Citations in the UI/CLI** — sources with title, rating, distance, snippet
+
+Re-run the eval after prompt/index changes:
+
+```bash
+# From project root, open and Run All:
+# src/notebooks/eval.ipynb
+# Writes data/eval/queries.json, results.jsonl, report.md (gitignored under data/)
+```
 
 ## Notes and limitations
 
-- **Latency:** on CPU, generation often takes ~30–60+ seconds; retrieval itself is typically sub-second.
+- **Positive Baseline signal:** English in-domain queries are mostly grounded; off-topic queries are refused cleanly.
+- **Latency:** on CPU, generation is often ~30–45s; retrieval alone is typically sub-second.
 - **Baseline scale:** default index is ~50k reviews (`DATA_SAMPLE_SIZE`), not the full ~3M corpus.
-- **Embeddings:** `all-MiniLM-L6-v2` is English-centric; Russian queries may retrieve poorly until a multilingual model + reindex.
-- **Grounding:** the LLM is instructed to use only retrieved review context; weak/unrelated hits can still produce weak answers.
-- **Chat memory:** Streamlit keeps chat titles/history in the UI, but each turn is an independent RAG call (no multi-turn dialogue context in the LLM).
+- **Embeddings:** `all-MiniLM-L6-v2` is English-centric; Russian queries need a multilingual model + reindex for reliable retrieval.
+- **Grounding vs relevance:** an answer can be grounded in sources and still be a weak match for the user’s intent if retrieval is noisy — hybrid search / filters are next improvements.
+- **Chat memory:** Streamlit keeps chat titles/history in the UI, but each turn is an independent RAG call.
 - **Do not mix embedding models** between indexing and querying without rebuilding the index.
-
-## License / data
-
-Dataset files are not redistributed in this repository. Obtain Amazon Reviews / Google Books CSVs yourself and place them under `data/` as described above.

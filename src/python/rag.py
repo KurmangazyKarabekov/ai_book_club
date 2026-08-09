@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -23,27 +24,42 @@ DEFAULT_EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 DEFAULT_OLLAMA_MODEL = "mistral"
 DEFAULT_TOP_K = 3
 DEFAULT_MAX_CHARS = 500
+DEFAULT_WEAK_DISTANCE = 0.55
+
+WEAK_RETRIEVAL_ANSWER = """No suitable book in the retrieved reviews.
+Reason:
+- The closest reviews in the index are not similar enough to the question (weak retrieval).
+- No recommendation is made to avoid inventing titles outside the retrieved context.
+"""
 
 SYSTEM_PROMPT = """You are a book recommendation assistant.
 Recommend books ONLY using the provided review context.
-If the context is weak or unrelated, say so clearly.
-Do not invent book titles or facts that are not in the context.
+You may ONLY recommend a book title that appears in the Allowed titles list / Source Title fields.
+Do NOT invent book titles, authors, or facts from prior knowledge.
+Do NOT recommend famous classics unless that exact title is in the retrieved sources.
+If none of the retrieved sources fit the user question, do NOT invent an alternative.
 Answer in the same language as the user question.
 
-Use this format:
+If a suitable source title exists, use this format:
 
-Recommendation: <book title>
+Recommendation: <exact title from Allowed titles>
 
 Why it fits:
-- <reason 1>
-- <reason 2>
-- <reason 3>
+- <reason 1 grounded in the sources>
+- <reason 2 grounded in the sources>
+- <reason 3 grounded in the sources>
 
 Based on reviews:
 - <short evidence from context>
 
 Limitations:
 - <what you could not confirm from the context>
+
+If no source fits, use EXACTLY this format (and nothing else):
+
+No suitable book in the retrieved reviews.
+Reason:
+- <why the retrieved reviews do not answer the question>
 """
 
 
@@ -62,6 +78,19 @@ def _str_from_env(key: str, default: str) -> str:
 def _int_from_env(key: str, default: int) -> int:
     raw = os.getenv(key)
     return int(raw) if raw is not None else default
+
+
+def _float_from_env(key: str, default: float) -> float:
+    raw = os.getenv(key)
+    return float(raw) if raw is not None else default
+
+
+def _normalize_title_key(title: str | None, index: int) -> str:
+    if not title or not str(title).strip():
+        return f"__empty_{index}"
+    key = str(title).lower().strip()
+    key = re.sub(r"\s+", " ", key)
+    return key or f"__empty_{index}"
 
 
 def get_collection(
@@ -90,17 +119,29 @@ def retrieve(
     query: str,
     top_k: int = DEFAULT_TOP_K,
 ) -> list[dict[str, Any]]:
-    result = collection.query(query_texts=[query], n_results=top_k)
+    try:
+        total = int(collection.count())
+    except Exception:
+        total = top_k
+    n_results = max(top_k, min(top_k * 5, total if total > 0 else top_k))
+
+    result = collection.query(query_texts=[query], n_results=n_results)
     docs = (result.get("documents") or [[]])[0]
     metas = (result.get("metadatas") or [[]])[0]
     dists = (result.get("distances") or [[None] * len(docs)])[0]
 
     hits: list[dict[str, Any]] = []
-    for doc, meta, dist in zip(docs, metas, dists):
+    seen: set[str] = set()
+    for i, (doc, meta, dist) in enumerate(zip(docs, metas, dists)):
         meta = meta or {}
+        title = meta.get("title")
+        key = _normalize_title_key(title if isinstance(title, str) else None, i)
+        if key in seen:
+            continue
+        seen.add(key)
         hits.append(
             {
-                "title": meta.get("title"),
+                "title": title,
                 "authors": meta.get("authors"),
                 "rating": meta.get("rating"),
                 "categories": meta.get("categories"),
@@ -108,6 +149,8 @@ def retrieve(
                 "text": doc,
             }
         )
+        if len(hits) >= top_k:
+            break
     return hits
 
 
@@ -120,6 +163,8 @@ def build_context(hits: list[dict[str, Any]], max_chars: int = DEFAULT_MAX_CHARS
             f"rating={hit.get('rating')} | authors={hit.get('authors')}\n"
             f"{text}"
         )
+    allowed = " | ".join(str(h.get("title") or "").strip() or "(untitled)" for h in hits)
+    blocks.append(f"Allowed titles: {allowed}")
     return "\n\n".join(blocks)
 
 
@@ -143,9 +188,15 @@ def recommend(
     top_k: int | None = None,
     ollama_model: str | None = None,
     max_chars: int = DEFAULT_MAX_CHARS,
+    weak_distance: float | None = None,
 ) -> dict[str, Any]:
     top_k = top_k if top_k is not None else _int_from_env("TOP_K", DEFAULT_TOP_K)
     ollama_model = ollama_model or _str_from_env("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL)
+    weak_distance = (
+        weak_distance
+        if weak_distance is not None
+        else _float_from_env("WEAK_DISTANCE", DEFAULT_WEAK_DISTANCE)
+    )
     collection = collection or get_collection()
 
     sources = retrieve(collection, query, top_k=top_k)
@@ -153,6 +204,15 @@ def recommend(
         return {
             "answer": "No relevant reviews found in the index.",
             "sources": [],
+        }
+
+    distances = [
+        s["distance"] for s in sources if isinstance(s.get("distance"), (int, float))
+    ]
+    if distances and min(distances) > weak_distance:
+        return {
+            "answer": WEAK_RETRIEVAL_ANSWER,
+            "sources": sources,
         }
 
     context = build_context(sources, max_chars=max_chars)
