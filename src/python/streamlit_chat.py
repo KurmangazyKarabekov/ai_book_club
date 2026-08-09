@@ -1,17 +1,31 @@
+"""Streamlit UI for local RAG book recommendations."""
+
+from __future__ import annotations
+
+import sys
 import uuid
+from pathlib import Path
 
 import streamlit as st
-from ollama import Client, chat
+from ollama import Client
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from rag import get_collection, recommend  
 
 st.set_page_config(page_title="AI Book Club", page_icon="📚")
 st.title("📚 AI Book Club")
-st.caption("Personal book recommendations powered by local LLM + Ollama")
+st.caption("Local RAG recommendations: Chroma reviews + Ollama")
 st.divider()
 
-SYSTEM_PROMPT = "You are a book assistant. Recommend books clearly and briefly."
 AVAILABLE_MODELS = ["mistral:latest", "qwen3.5:latest"]
+DEFAULT_TOP_K = 3
 
 _ollama = Client()
+
+
+@st.cache_resource(show_spinner="Loading review index…")
+def load_collection():
+    return get_collection()
 
 
 def _model_name(entry) -> str | None:
@@ -49,7 +63,7 @@ def handle_model_change() -> None:
 
 
 def _new_chat_messages() -> list[dict]:
-    return [{"role": "system", "content": SYSTEM_PROMPT}]
+    return []
 
 
 def _init_state() -> None:
@@ -95,6 +109,28 @@ def delete_chat(chat_id: str) -> None:
         st.session_state.active_chat_id = next(iter(st.session_state.chats))
 
 
+def render_sources(sources: list[dict]) -> None:
+    if not sources:
+        st.caption("No sources retrieved.")
+        return
+    st.markdown("**Sources**")
+    for i, src in enumerate(sources, 1):
+        title = src.get("title") or "Untitled"
+        rating = src.get("rating")
+        dist = src.get("distance")
+        dist_str = f"{dist:.4f}" if isinstance(dist, (int, float)) else dist
+        label = f"#{i} · {title} · rating={rating} · dist={dist_str}"
+        with st.expander(label):
+            authors = src.get("authors")
+            categories = src.get("categories")
+            if authors:
+                st.caption(f"Authors: {authors}")
+            if categories:
+                st.caption(f"Categories: {categories}")
+            snippet = (src.get("text") or "")[:200]
+            st.write(snippet + ("…" if len(src.get("text") or "") > 200 else ""))
+
+
 _init_state()
 active_chat = st.session_state.chats[st.session_state.active_chat_id]
 
@@ -127,23 +163,22 @@ with st.sidebar:
         key="model_select",
         on_change=handle_model_change,
     )
-    temperature = st.slider("Creativity", 0.0, 1.0, 0.7)
-    st.caption(f"Model: `{model}` · Running locally")
+    top_k = st.slider("Top-K", min_value=1, max_value=10, value=DEFAULT_TOP_K)
+    st.caption(f"Model: `{model}` · Local RAG (Chroma + Ollama)")
 
     try:
         loaded = [_model_name(m) for m in _ollama.ps().models if _model_name(m)]
         if loaded:
             st.caption(f"In memory: {', '.join(f'`{m}`' for m in loaded)}")
     except Exception:
-        pass
+        st.caption("Ollama status unavailable")
 
-if len(active_chat["messages"]) == 1:
-    st.info("Start a new conversation — ask about genres, authors, or mood.")
+if not active_chat["messages"]:
+    st.info("Ask for a book recommendation — answers are grounded in retrieved reviews.")
 
 for msg in active_chat["messages"]:
-    if msg["role"] != "system":
-        with st.chat_message(msg["role"]):
-            st.markdown(msg["content"])
+    with st.chat_message(msg["role"]):
+        st.markdown(msg["content"])
 
 if prompt := st.chat_input("Ask me about books..."):
     unload_other_models(model)
@@ -154,17 +189,37 @@ if prompt := st.chat_input("Ask me about books..."):
     active_chat["messages"].append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
+
     with st.chat_message("assistant"):
-        def stream_response():
-            for chunk in chat(
-                model=model,
-                messages=active_chat["messages"],
-                stream=True,
-                options={"temperature": temperature},
-            ):
-                if chunk.message.content:
-                    yield chunk.message.content
-
-        answer = st.write_stream(stream_response)
-
-    active_chat["messages"].append({"role": "assistant", "content": answer})
+        try:
+            collection = load_collection()
+        except FileNotFoundError as exc:
+            st.error(
+                f"Chroma index not found. Build it with `build_index.py` first.\n\n{exc}"
+            )
+            answer = "Sorry — the review index is not available."
+            active_chat["messages"].append({"role": "assistant", "content": answer})
+        except Exception as exc:
+            st.error(f"Failed to load Chroma collection: {exc}")
+            answer = "Sorry — could not load the review index."
+            active_chat["messages"].append({"role": "assistant", "content": answer})
+        else:
+            try:
+                with st.spinner("Searching reviews and generating…"):
+                    result = recommend(
+                        prompt,
+                        collection=collection,
+                        top_k=top_k,
+                        ollama_model=model,
+                    )
+                answer = result.get("answer") or ""
+                st.markdown(answer)
+                render_sources(result.get("sources") or [])
+                active_chat["messages"].append({"role": "assistant", "content": answer})
+            except Exception as exc:
+                st.error(
+                    "Ollama request failed. Is the Ollama service running and "
+                    f"is model `{model}` available?\n\n{exc}"
+                )
+                answer = "Sorry — the language model is not available right now."
+                active_chat["messages"].append({"role": "assistant", "content": answer})
